@@ -43,6 +43,14 @@ internal class TypeCommand(
         val field = typer.focused()
             ?: return fail("no text field has focus: tap the field first (give x,y or label)", fields + ("stage" to JsonPrimitive("focus")))
 
+        // RiskGate: never type into a password/PIN/OTP field or inside a payment app.
+        val verdict = RiskGate.assess(
+            activePackage = phone.activePackage(),
+            screenTexts = results.readable()?.items?.map { it.text }.orEmpty(),
+            passwordField = field.password,
+        )
+        if (!verdict.allowed) return fail(verdict.reason, fields + ("stage" to JsonPrimitive("risk_gate")))
+
         val outcome = typer.type(field, text, methods, p.flag("clear") == true)
         fields["method"] = JsonPrimitive(outcome.method?.wire ?: methods.first().wire)
         fields["length"] = JsonPrimitive(PlanChars.length(text))

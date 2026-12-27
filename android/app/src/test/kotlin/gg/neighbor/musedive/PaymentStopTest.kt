@@ -25,6 +25,22 @@ class PaymentStopTest {
         assertFalse(PaymentStop.matches(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, payPay))
     }
 
+    @Test fun indonesianPaymentAndBankingWindowsTriggerStop() {
+        val packages = listOf(
+            "id.dana", // DANA
+            "ovo.id", // OVO
+            "com.gojek.app", // Gojek / GoPay
+            "com.shopee.id", // Shopee / ShopeePay
+            "com.tokopedia.tkpd", // Tokopedia
+            "id.co.bri.brimo", // BRImo
+            "com.bca", // BCA mobile
+            "id.bmri.livin", // Livin' by Mandiri
+        )
+        packages.forEach { assertTrue(PaymentStop.matches(window, it), it) }
+        assertFalse(PaymentStop.matches(window, "id.dana.other"))
+        assertFalse(PaymentStop.matches(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "id.dana"))
+    }
+
     @Test fun reminderOpensAccessibilitySettingsAndClearsOnReconnect() {
         val app = RuntimeEnvironment.getApplication()
         Notifications.createChannels(app)

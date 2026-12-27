@@ -90,6 +90,13 @@ class PhoneDispatcher(
         // Leaving a blocked app is allowed; its screen is still never read (ActionResults.readable).
         val leaves = command == "phone.home" || command == "phone.back" || command == "phone.open"
         if (!leaves && policy.blocksAny(phone.visiblePackages())) return fail(ActionCommands.BLOCKED)
+        // RiskGate: no acting (or reading) inside a payment app; leaving one stays allowed.
+        // phone.open of a payment app itself is refused in ActionCommands.open.
+        if (!leaves) {
+            RiskGate.anyPaymentPackage(phone.visiblePackages())?.let {
+                return fail(RiskGate.assess(activePackage = it).reason)
+            }
+        }
         return null
     }
 

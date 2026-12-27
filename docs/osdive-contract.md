@@ -1,0 +1,69 @@
+# OsDive contract: DeskDive desktop ↔ Android
+
+OsDive is one product with two shells today: the DeskDive Rust core on desktop
+(Linux/macOS/Windows) and a native Kotlin Android app in `android/` (based on
+musedive-android, Apache-2.0). They are **not yet one shared core**: there is no
+JNI/UniFFI bridge from Android into the Rust core. This document is the contract
+both sides are converging on, and an honest capability report for Android.
+
+## Action mapping
+
+| DeskDive desktop concept | Android (`PhoneActions`, core module) | Command surface |
+| --- | --- | --- |
+| Observe screen (screenshot + element tree) | `snapshot()` (accessibility text tree) + `screenshot()` | `phone.screen`, `camera.capture` |
+| Click / tap | `tap(x, y, kind, target)` (click action or gesture) | `phone.tap` |
+| Swipe / scroll | `swipe(...)`, `scroll(forward)` | `phone.swipe`, plan `SCROLL` |
+| Type text | `setText` / `paste` / `imeCommit` on the focused field | `phone.type`, plan `TYPE` |
+| Open app | `launcherApps()` + `launch(app)` | `phone.open`, plan `OPEN` |
+| Back / Home / system keys | `global(GlobalAction)` | `phone.back`, `phone.home`, `phone.key` |
+| Multi-step plan with verification | `PlanExecutor` (TAP/SEE/TYPE/OPEN/HOME/BACK/SCROLL/WAIT/ENTER) | `phone.run` |
+
+All Android commands pass through `PhoneDispatcher` (one at a time, owner
+pause/blocked-app policy) and `RiskGate` before anything touches the screen.
+
+## Android capability report
+
+- minSdk 26, targetSdk/compileSdk 36, native Kotlin + Compose.
+- Needs the owner to enable the **accessibility service** (reading screen text,
+  tap/swipe/type) and **overlay** permission (cursor/companion). Password fields
+  are never read.
+- BYO-key AI providers (owner's own key, stored AES-256-GCM in Android
+  Keystore, editable model/endpoint, connection test in-app): DeepSeek,
+  OpenAI/Codex, OpenCode/OpenRouter, Claude (Anthropic), Gemini, Qwen
+  (DashScope), Ollama (local, loopback HTTP only), Custom OpenAI-compatible.
+  Remote endpoints must be HTTPS; cleartext is loopback-only.
+- Distribution for now: debug APK from GitHub Actions for owner testing.
+  `applicationId` is still `gg.neighbor.musedive`; renaming it breaks
+  pairing/update, so it happens last, before any public release.
+
+## Confirm gate and payment/secret stop (`RiskGate`)
+
+- **BLOCK** — never executed, owner does it by hand:
+  - any action (or screen read) while a payment app is visible, and opening a
+    payment app: PayPay, DANA, OVO, Gojek/GoPay, Shopee/ShopeePay, Tokopedia,
+    BRImo, BCA mobile, Livin' by Mandiri. Leaving a payment app (Back/Home/
+    opening another app) stays allowed. The accessibility service also stops
+    itself when a payment window appears (`PaymentStop`).
+  - secrets: PIN/OTP/password/kata sandi/kode verifikasi as the tap target or
+    anywhere on screen, and typing into a password field.
+- **CONFIRM** — not executed, waits for the owner's manual confirmation:
+  payment targets (bayar/pembayaran/transfer/top up/checkout/pay/payment) and
+  destructive targets (hapus akun/delete account) in ordinary apps. There is
+  deliberately no agent-supplied "confirmed" flag; a real confirm UI is future
+  work, until then the owner confirms by doing the step manually.
+- Everything else is allowed. Plans stop with reason `riskGate` on the same
+  rules.
+
+Known limits: classification is keyword-based on visible text, so a secret
+screen with none of those words (e.g. a bare numeric PIN pad) can slip the text
+check — the payment-app package block and password-field block are the hard
+layers. A login screen mentioning "password" blocks taps anywhere on it; that
+over-blocking is intentional.
+
+## Not yet true (do not promise)
+
+- No Rust core bridge (JNI/UniFFI) on Android; desktop and Android share
+  concepts and this contract, not code.
+- iOS, Wayland and ChromeOS are **not** supported/promised yet. Desktop is
+  Linux/macOS/Windows via DeskDive; Android is the Kotlin app above.
+- No public release signing/Play Store build yet.

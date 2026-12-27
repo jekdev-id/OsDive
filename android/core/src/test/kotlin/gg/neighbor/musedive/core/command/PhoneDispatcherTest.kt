@@ -6,6 +6,7 @@ package gg.neighbor.musedive.core.command
 import kotlin.test.Test
 import gg.neighbor.musedive.core.link.LinkResult
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -182,23 +183,39 @@ class PhoneDispatcherTest {
     }
 
     @Test
-    fun aFilledPasswordFieldIsNeverRewrittenFromItsMask() = runTest {
+    fun typingIntoAPasswordFieldIsBlockedByRiskGate() = runTest {
+        // OsDive never enters secrets: the owner types PIN/OTP/password by hand.
         phone.field = TextField("••••", 4, 4, password = true)
-        val pasted = dispatcher.handle("phone.type", params("text" to "x"))
-        assertTrue(pasted.ok(), pasted.toString())
-        assertEquals("paste", pasted.payload()["method"]!!.jsonPrimitive.content)
-
-        phone.field = TextField("••••", 4, 4, password = true)
-        phone.pasteWorks = false
-        val refused = dispatcher.handle("phone.type", params("text" to "x", "method" to "set_text"))
-        assertTrue(refused.error()!!.contains("clear=true"), refused.toString())
+        val refused = dispatcher.handle("phone.type", params("text" to "x"))
+        assertTrue(refused.error()!!.contains("RiskGate"), refused.toString())
+        assertEquals("risk_gate", refused.payload()["stage"]!!.jsonPrimitive.content)
         assertEquals("••••", phone.field!!.text)
 
         val cleared = dispatcher.handle("phone.type", params("text" to "secret", "clear" to true))
-        assertTrue(cleared.ok(), cleared.toString())
-        assertEquals("set_text", cleared.payload()["method"]!!.jsonPrimitive.content)
+        assertTrue(cleared.error()!!.contains("RiskGate"), cleared.toString())
+        assertEquals("••••", phone.field!!.text)
         assertEquals(false, TextInsert.canRewrite(TextField("••", 2, 2, password = true)))
         assertEquals(true, TextInsert.canRewrite(TextField("", -1, -1, password = true)))
+    }
+
+    @Test
+    fun riskGateBlocksPaymentAppsAndPaymentTargets() = runTest {
+        phone.pkg = "id.dana"
+        phone.show("Beranda" to (100.0 to 100.0))
+        val inApp = dispatcher.handle("phone.tap", params("label" to "Beranda"))
+        assertTrue(inApp.error()!!.contains("RiskGate"), inApp.toString())
+        assertTrue(phone.taps.isEmpty())
+
+        phone.pkg = "com.example.shop"
+        phone.show("Bayar" to (100.0 to 100.0))
+        val pay = dispatcher.handle("phone.tap", params("label" to "Bayar"))
+        assertTrue(pay.error()!!.contains("confirmation required"), pay.toString())
+        assertTrue(phone.taps.isEmpty())
+
+        phone.apps = phone.apps + LauncherApp("DANA", "id.dana")
+        val open = dispatcher.handle("phone.open", params("name" to "DANA"))
+        assertTrue(open.error()!!.contains("RiskGate"), open.toString())
+        assertFalse("id.dana" in phone.launched)
     }
 
     @Test

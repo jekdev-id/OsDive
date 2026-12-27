@@ -8,6 +8,7 @@ import gg.neighbor.musedive.core.command.Clock
 import gg.neighbor.musedive.core.command.GlobalAction
 import gg.neighbor.musedive.core.command.OwnerPolicy
 import gg.neighbor.musedive.core.command.PhoneActions
+import gg.neighbor.musedive.core.command.RiskGate
 import gg.neighbor.musedive.core.command.ScreenSnapshot
 import gg.neighbor.musedive.core.command.ScreenText
 import gg.neighbor.musedive.core.command.Settle
@@ -84,6 +85,10 @@ class PlanExecutor(
             is Step.Wait -> clock.sleep(minOf((step.seconds * 1000).toLong(), remaining()))
             is Step.Type -> act(verified = true) {
                 val field = typer.focused() ?: throw Stop(Reason.INPUT_FAILED)
+                // RiskGate: never type secrets, even inside a plan.
+                if (!RiskGate.assess(phone.activePackage(), passwordField = field.password).allowed) {
+                    throw Stop(Reason.RISK_GATE)
+                }
                 typer.type(field, step.text, TypeMethod.chain(null, phone.readiness().imeAccess)!!, clear = false).committed
             }
             Step.Enter -> act {
@@ -105,6 +110,7 @@ class PlanExecutor(
         val app = names.firstNotNullOfOrNull { (AppMatcher.match(apps, it) as? AppMatcher.Result.Found)?.app }
             ?: throw Stop(Reason.APP_NOT_FOUND)
         if (app.packageName in owner().blockedPackages) throw Stop(Reason.POLICY)
+        if (RiskGate.isPaymentPackage(app.packageName)) throw Stop(Reason.RISK_GATE)
         val start = clock.nowMs()
         if (!phone.launch(app)) throw Stop(Reason.APP_NOT_OPENED)
         verifyWindow(start, tuning.openMs, Reason.APP_NOT_OPENED) { it == app.packageName }
@@ -118,6 +124,10 @@ class PlanExecutor(
         val spots = found.map { it.centerX.toInt() to it.centerY.toInt() }.distinct()
         if (spots.size > 1) throw Stop(Reason.LABEL_AMBIGUOUS)
         val target = found.first()
+        // RiskGate: a secret on screen blocks; payment/destructive targets need the owner.
+        if (!RiskGate.assess(shown.packageName, target.text, shown.items.map { it.text }).allowed) {
+            throw Stop(Reason.RISK_GATE)
+        }
         baseline = TreeSignature.of(shown)
         val start = clock.nowMs()
         phone.tap(target.centerX, target.centerY, TapKind.Single, target) ?: throw Stop(Reason.INPUT_FAILED)
@@ -203,5 +213,9 @@ class PlanExecutor(
     private fun allowed(visible: Set<String>) {
         val policy = owner()
         if (policy.paused || policy.blocksAny(visible)) throw Stop(Reason.POLICY)
+        // RiskGate: a payment app anywhere on screen stops the plan before it acts or reads.
+        // HOME/BACK steps still pass check() first, so a plan cannot leave a payment app;
+        // leaving is the owner's hand or phone.home/phone.back outside a plan.
+        if (RiskGate.anyPaymentPackage(visible) != null) throw Stop(Reason.RISK_GATE)
     }
 }

@@ -6,15 +6,21 @@ import android.app.PendingIntent
 import android.content.Context
 import android.view.accessibility.AccessibilityEvent
 import gg.neighbor.musedive.R
+import gg.neighbor.musedive.core.command.RiskGate
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.ui.SettingsLinks
 
+/**
+ * When a payment app's window appears, OsDive stops itself (see PilotAccessibilityService).
+ * The package list lives in [RiskGate.paymentPackages] so the accessibility stop and the
+ * command gate can never drift apart: PayPay plus the Indonesian payment/banking apps
+ * (DANA, OVO, Gojek/GoPay, Shopee/ShopeePay, Tokopedia, BRImo, BCA mobile, Livin' Mandiri).
+ */
 internal object PaymentStop {
     const val ID = 4
-    private val packages = setOf("jp.ne.paypay.android.app")
 
     fun matches(type: Int, name: CharSequence?) =
-        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != null && name.toString() in packages
+        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && RiskGate.isPaymentPackage(name?.toString())
 
     fun remind(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

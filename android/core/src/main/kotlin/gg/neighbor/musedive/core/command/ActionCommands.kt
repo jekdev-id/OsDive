@@ -36,6 +36,14 @@ internal class ActionCommands(
             if (x == null || y == null) return fail("phone.tap requires x and y, or label")
             Point(x, y)
         }
+        // RiskGate before the touch goes out: secret on screen blocks, a payment/destructive
+        // target waits for the owner's manual confirmation.
+        val verdict = RiskGate.assess(
+            activePackage = snap.packageName,
+            targetText = target?.text,
+            screenTexts = snap.items.map { it.text },
+        )
+        if (!verdict.allowed) return fail(verdict.reason)
         val goal = SwipeGeometry.clamp(raw, snap.width, snap.height)
         val longMs = p.int("long_press_ms")
         val kind = when {
@@ -127,6 +135,9 @@ internal class ActionCommands(
             is AppMatcher.Result.NotFound -> return fail(notFound(name, match.closest))
         }
         if (app.packageName in owner().blockedPackages) return fail(BLOCKED)
+        if (RiskGate.isPaymentPackage(app.packageName)) {
+            return fail(RiskGate.assess(activePackage = app.packageName).reason)
+        }
         val before = results.signature()
         val start = clock.nowMs()
         if (!phone.launch(app) || !waitUntil(OPEN_WAIT_MS) { phone.activePackage() == app.packageName }) {
