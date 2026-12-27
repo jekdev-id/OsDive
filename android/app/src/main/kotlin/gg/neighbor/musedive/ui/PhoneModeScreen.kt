@@ -1,5 +1,15 @@
 package gg.neighbor.musedive.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +21,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +34,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import gg.neighbor.musedive.a11y.AccessibilityPhone
 import gg.neighbor.musedive.agent.PhoneAgent
+import gg.neighbor.musedive.agent.WakeLog
+import gg.neighbor.musedive.agent.WakeService
 import gg.neighbor.musedive.provider.ProviderStore
 import gg.neighbor.musedive.provider.Providers
 import gg.neighbor.musedive.ui.theme.Key
@@ -51,10 +65,133 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
     val hasKey = remember { !preset.needsKey || store.hasKey(preset.id) }
     val accessibilityOn = remember { AccessibilityPhone(context).readiness().accessibility }
 
-    var command by remember { mutableStateOf("") }
+    val commandState = remember { mutableStateOf("") }
+    var command by commandState
     val logLines = remember { mutableStateListOf<String>() }
     var job by remember { mutableStateOf<Job?>(null) }
     var running by remember { mutableStateOf(false) }
+
+    // Perintah suara: hasil bicara hanya mengisi field Perintah, tidak
+    // langsung jalan; Bos memeriksa lalu menekan Jalankan sendiri.
+    val listeningState = remember { mutableStateOf(false) }
+    var listening by listeningState
+    val voiceStatusState = remember { mutableStateOf<String?>(null) }
+    var voiceStatus by voiceStatusState
+    val recognizer = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            SpeechRecognizer.createSpeechRecognizer(context).also { speech ->
+                speech.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        listeningState.value = true
+                        voiceStatusState.value = "Mendengarkan… ucapkan perintahmu."
+                    }
+
+                    override fun onBeginningOfSpeech() {
+                        voiceStatusState.value = "Mendengarkan…"
+                    }
+
+                    override fun onRmsChanged(rmsdB: Float) = Unit
+                    override fun onBufferReceived(buffer: ByteArray?) = Unit
+                    override fun onEndOfSpeech() {
+                        voiceStatusState.value = "Selesai mendengar, mengolah suara…"
+                    }
+
+                    override fun onError(error: Int) {
+                        listeningState.value = false
+                        voiceStatusState.value = voiceErrorText(error)
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        listeningState.value = false
+                        val heard = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()?.trim().orEmpty()
+                        if (heard.isEmpty()) {
+                            voiceStatusState.value = "Suara tidak terbaca. Coba lagi, lebih dekat ke mikrofon."
+                        } else {
+                            commandState.value = heard
+                            voiceStatusState.value =
+                                "Hasil suara masuk ke field Perintah. Periksa dulu, lalu pencet Jalankan."
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val heard = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull()?.trim().orEmpty()
+                        if (heard.isNotEmpty()) commandState.value = heard
+                    }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                })
+            }
+        } else {
+            null
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { recognizer?.destroy() }
+    }
+
+    fun startListening() {
+        val speech = recognizer
+        if (speech == null) {
+            voiceStatus = "Pengenalan suara tidak tersedia di HP ini. Ketik perintahnya saja."
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "id-ID")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Ucapkan perintahmu")
+        }
+        listening = true
+        voiceStatus = "Menyiapkan mikrofon…"
+        speech.startListening(intent)
+    }
+
+    val micPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startListening()
+        } else {
+            listening = false
+            voiceStatus = "Izin mikrofon ditolak, perintah suara tidak bisa dipakai. " +
+                "Izinkan di Pengaturan > Aplikasi > OsDive > Izin, atau ketik perintahnya."
+        }
+    }
+
+    // Panggil "Dive": toggle default mati, foreground service mikrofon.
+    val wakeRunning by WakeLog.running.collectAsState()
+    val wakeLines by WakeLog.lines.collectAsState()
+
+    fun startWake() {
+        if (WakeService.start(context)) {
+            voiceStatus = "Mode Panggil \"Dive\" nyala. Ucapkan \"Dive\" lalu perintahmu."
+        } else {
+            voiceStatus = "Mode Panggil \"Dive\" gagal dinyalakan. Periksa izin mikrofon OsDive."
+        }
+    }
+
+    val wakePermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        if (result[Manifest.permission.RECORD_AUDIO] == true) {
+            startWake()
+            if (Build.VERSION.SDK_INT >= 33 &&
+                result[Manifest.permission.POST_NOTIFICATIONS] != true
+            ) {
+                voiceStatus = "Mode Panggil \"Dive\" nyala, tapi izin notifikasi ditolak: " +
+                    "notifikasi \"mendengarkan panggilan\" mungkin tidak tampil. " +
+                    "Matikan lewat toggle di sini."
+            }
+        } else {
+            voiceStatus = "Izin mikrofon ditolak, mode Panggil \"Dive\" tidak bisa nyala. " +
+                "Izinkan di Pengaturan > Aplikasi > OsDive > Izin."
+        }
+    }
 
     PageColumn {
         PageTop("Mode HP Saja", onBack)
@@ -102,6 +239,74 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(Space.s))
+        Key(
+            if (listening) "Mendengarkan… pencet untuk berhenti" else "Perintah suara",
+            onClick = {
+                if (listening) {
+                    recognizer?.cancel()
+                    listening = false
+                    voiceStatus = "Mendengarkan dihentikan."
+                } else if (
+                    context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    startListening()
+                } else {
+                    micPermission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            fill = if (listening) Signal.stop else null,
+            enabled = !running,
+        )
+        voiceStatus?.let { status ->
+            Spacer(Modifier.height(Space.s))
+            Text(status, style = MuseType.body, color = palette.ink2)
+        }
+        Spacer(Modifier.height(Space.m))
+        Text("Panggil \"Dive\"", style = MuseType.headline, color = palette.ink)
+        Spacer(Modifier.height(Space.s))
+        Text(
+            "Nyalakan, lalu ucapkan \"Dive\" diikuti perintah, contoh: \"Dive, buka WhatsApp\". " +
+                "Atau ucapkan \"Dive\" saja, lalu perintah berikutnya. Jujur: mikrofon aktif " +
+                "terus selama mode ini nyala, makan baterai, dan ucapan dikirim ke layanan " +
+                "pengenal suara HP (Google/Samsung) untuk diubah jadi teks. Ini bukan " +
+                "wake-word hemat daya seperti Hai Google, dan bisa berhenti bila sistem " +
+                "mematikan layanannya atau layar terkunci.",
+            style = MuseType.body, color = palette.ink2,
+        )
+        Spacer(Modifier.height(Space.s))
+        Key(
+            if (wakeRunning) "Panggil \"Dive\": NYALA — pencet untuk matikan"
+            else "Panggil \"Dive\": mati — pencet untuk nyalakan",
+            onClick = {
+                if (wakeRunning) {
+                    WakeService.stop(context)
+                    voiceStatus = "Mode Panggil \"Dive\" dimatikan, mikrofon lepas."
+                } else {
+                    val needed = mutableListOf<String>()
+                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) needed += Manifest.permission.RECORD_AUDIO
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) needed += Manifest.permission.POST_NOTIFICATIONS
+                    if (needed.isEmpty()) startWake() else wakePermissions.launch(needed.toTypedArray())
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            fill = if (wakeRunning) Signal.hero else null,
+        )
+        if (wakeLines.isNotEmpty()) {
+            Spacer(Modifier.height(Space.s))
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                wakeLines.takeLast(8).forEach { line ->
+                    Text(line, style = MuseType.mono, color = palette.ink)
+                }
+            }
+        }
         Spacer(Modifier.height(Space.m))
         Row(
             Modifier.fillMaxWidth(),
@@ -161,4 +366,24 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
             modifier = Modifier.padding(bottom = Space.m),
         )
     }
+}
+
+/** Jujur Bahasa Indonesia untuk tiap kode error SpeechRecognizer. */
+private fun voiceErrorText(error: Int): String = when (error) {
+    SpeechRecognizer.ERROR_NO_MATCH ->
+        "Suara tidak dikenali. Coba lagi, ucapkan lebih jelas."
+    SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+        "Tidak ada suara terdengar. Pencet Perintah suara lalu langsung bicara."
+    SpeechRecognizer.ERROR_AUDIO ->
+        "Mikrofon bermasalah. Periksa izin mikrofon OsDive, lalu coba lagi."
+    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+        "Izin mikrofon belum diberikan. Izinkan di Pengaturan > Aplikasi > OsDive > Izin."
+    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+        "Jaringan bermasalah, pengenalan suara butuh internet di HP ini. Coba lagi atau ketik perintahnya."
+    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+        "Pengenalan suara sedang sibuk. Tunggu sebentar, lalu coba lagi."
+    SpeechRecognizer.ERROR_SERVER ->
+        "Server pengenalan suara bermasalah. Coba lagi nanti, atau ketik perintahnya."
+    else ->
+        "Perintah suara gagal (kode $error). Coba lagi, atau ketik perintahnya."
 }

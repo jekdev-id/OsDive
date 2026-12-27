@@ -33,6 +33,10 @@
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
+        <!-- Speech recognition for Mode HP Saja voice commands (Android 11+ visibility). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application
@@ -111,6 +115,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the owner's Muse gadget link open so Muse can operate the phone on request" />
         </service>
+
+        <!-- "Panggil Dive" wake mode: owner-toggled, microphone foreground service. -->
+        <service
+            android:name=".agent.WakeService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <service
             android:name=".talk.TalkTileService"

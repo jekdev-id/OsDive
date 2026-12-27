@@ -22,6 +22,10 @@ data class ScreenItem(
     val selected: Boolean = false,
     val hint: Boolean = false,
     val password: Boolean = false,
+    /** The node (or an ancestor covering it) takes a click: tapping this text does something. */
+    val clickable: Boolean = false,
+    /** The node (or an ancestor) is a switch/checkbox; [checked] says whether it is on. */
+    val checkable: Boolean = false,
     val ref: Any? = null,
     /** The package of the window the text is in, when known. */
     val app: String? = null,
@@ -72,6 +76,8 @@ object ScreenItems {
         if (item.selected) put("selected", JsonPrimitive(true))
         if (item.hint) put("hint", JsonPrimitive(true))
         if (item.password) put("password", JsonPrimitive(true))
+        if (item.clickable) put("clickable", JsonPrimitive(true))
+        if (item.checkable) put("checkable", JsonPrimitive(true))
     }
 
     private fun shortened(text: String) = if (text.length > MAX_CHARS) text.take(MAX_CHARS - 1) + "…" else text
@@ -114,6 +120,6 @@ object ScreenItems {
 object TreeSignature {
     fun of(snapshot: ScreenSnapshot): Int = snapshot.items.map {
         listOf(it.text, it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt(),
-            it.checked, it.selected, it.focused)
+            it.checked, it.selected, it.focused, it.clickable, it.checkable)
     }.hashCode() * 31 + (snapshot.packageName?.hashCode() ?: 0)
 }

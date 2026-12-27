@@ -88,17 +88,58 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
             selected = node.isSelected,
             hint = hint,
             password = password,
+            clickable = hasClickable(node),
+            checkable = hasCheckable(node),
             ref = node,
             app = scope.app,
         )
     }
 
-    private fun isChecked(node: AccessibilityNodeInfo): Boolean =
-        if (Build.VERSION.SDK_INT >= 36) node.checked == AccessibilityNodeInfo.CHECKED_STATE_TRUE
-        else @Suppress("DEPRECATION") node.isChecked
+    /**
+     * A label inside a button/switch row is rarely clickable itself; its parent
+     * row is. Walk up so the agent can tell a tappable row from a page title
+     * with the same text (the Wi-Fi title vs the Wi-Fi switch).
+     */
+    private fun hasClickable(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth++ < MAX_ANCESTORS) {
+            if (current.isClickable ||
+                current.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+            ) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    private fun hasCheckable(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth++ < MAX_ANCESTORS) {
+            if (current.isCheckable) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    /** Checked state of the node or its checkable ancestor (the switch beside a row label). */
+    private fun isChecked(node: AccessibilityNodeInfo): Boolean {
+        var current: AccessibilityNodeInfo? = node
+        var depth = 0
+        while (current != null && depth++ < MAX_ANCESTORS) {
+            if (current.isCheckable) {
+                return if (Build.VERSION.SDK_INT >= 36) {
+                    current.checked == AccessibilityNodeInfo.CHECKED_STATE_TRUE
+                } else @Suppress("DEPRECATION") current.isChecked
+            }
+            current = current.parent
+        }
+        return false
+    }
 
     private companion object {
         /** Bounds the walk of a pathological tree (a huge list); real screens have a few hundred nodes. */
         const val MAX_NODES = 4_000
+        const val MAX_ANCESTORS = 8
     }
 }

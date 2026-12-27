@@ -7,6 +7,7 @@ import gg.neighbor.musedive.core.command.PhoneActions
 import gg.neighbor.musedive.core.command.RiskGate
 import gg.neighbor.musedive.core.command.ScreenSnapshot
 import gg.neighbor.musedive.core.command.TapKind
+import gg.neighbor.musedive.core.command.TreeSignature
 import gg.neighbor.musedive.provider.ProviderClient
 import gg.neighbor.musedive.provider.ProviderStore
 import gg.neighbor.musedive.provider.Providers
@@ -50,6 +51,7 @@ class PhoneAgent(
         delay(SETTLE_MS)
 
         val history = mutableListOf<String>()
+        val repeatGuard = RepeatTapGuard()
         try {
             for (step in 1..MAX_STEPS) {
                 currentCoroutineContext().ensureActive()
@@ -57,6 +59,11 @@ class PhoneAgent(
                 if (snapshot == null) {
                     log("Langkah $step: layar tidak bisa dibaca (aksesibilitas mati?). Berhenti.")
                     return
+                }
+                val signature = TreeSignature.of(snapshot)
+                repeatGuard.observe(signature)?.let { note ->
+                    history += "catatan: $note"
+                    log("Catatan: $note.")
                 }
                 log("Langkah $step/$MAX_STEPS: membaca layar ${snapshot.packageName ?: "?"} (${snapshot.items.size} teks), bertanya ke ${preset.label}…")
                 val reply = client.chat(
@@ -87,7 +94,19 @@ class PhoneAgent(
                     }
                     else -> Unit
                 }
+                if (action is AgentAction.Tap && repeatGuard.shouldStop(action.text)) {
+                    log(
+                        "$STOP_PREFIX Ketukan \"${action.text}\" sudah dicoba dan layar tidak berubah, " +
+                            "jadi tidak kupencet lagi. Lakukan langkah itu manual, atau beri perintah yang lebih spesifik.",
+                    )
+                    return
+                }
                 val note = execute(action, snapshot)
+                if (action is AgentAction.Tap && note.startsWith("Mengetuk")) {
+                    repeatGuard.recordTap(action.text, signature)
+                } else if (action !is AgentAction.Tap) {
+                    repeatGuard.clear()
+                }
                 history += "langkah $step: $note"
                 log(note)
                 if (note.startsWith(STOP_PREFIX)) return
@@ -128,8 +147,7 @@ class PhoneAgent(
         }
         return when (action) {
             is AgentAction.Tap -> {
-                val item = snapshot.items.firstOrNull { it.text.equals(action.text, ignoreCase = true) }
-                    ?: snapshot.items.firstOrNull { it.text.contains(action.text, ignoreCase = true) }
+                val item = TapPick.pick(snapshot.items, action.text)
                     ?: return "Teks \"${action.text}\" tidak ditemukan di layar; model diminta memilih teks lain."
                 val how = phone.tap(item.centerX, item.centerY, TapKind.Single, item)
                 if (how != null) "Mengetuk \"${item.text}\"." else "Ketukan ke \"${item.text}\" gagal terkirim."
@@ -196,9 +214,8 @@ class PhoneAgent(
             appendLine("Riwayat langkah sebelumnya:")
             history.forEach { appendLine("- $it") }
         }
-        appendLine("Teks yang terlihat di layar sekarang (pilih teks persis dari daftar ini untuk tap):")
-        snapshot.items.map { it.text.trim() }.filter { it.isNotEmpty() }
-            .distinct().take(MAX_SCREEN_TEXTS)
+        appendLine("Teks yang terlihat di layar sekarang (pilih teks persis dari daftar ini untuk tap; penanda [tombol]/[saklar: nyala/mati]/[kolom] bukan bagian dari teks):")
+        TapPick.promptLines(snapshot.items, MAX_SCREEN_TEXTS)
             .forEach { appendLine("- $it") }
         appendLine("Balas HANYA satu objek JSON aksi berikutnya.")
     }
@@ -206,7 +223,7 @@ class PhoneAgent(
     companion object {
         const val MAX_STEPS = 15
         private const val MAX_SCREEN_TEXTS = 120
-        private const val SETTLE_MS = 900L
+        private const val SETTLE_MS = 1400L
         private const val STOP_PREFIX = "BERHENTI."
 
         const val SYSTEM_PROMPT = """Kamu agen pengendali HP Android. Kamu menerima perintah pengguna, aplikasi aktif, riwayat langkah, dan daftar teks yang terlihat di layar. Balas HANYA satu objek JSON, tanpa penjelasan, tanpa markdown, salah satu bentuk ini:
@@ -219,6 +236,6 @@ class PhoneAgent(
 {"action":"home"}
 {"action":"done","message":"<ringkasan hasil dalam Bahasa Indonesia>"}
 {"action":"ask","message":"<pertanyaan untuk pengguna dalam Bahasa Indonesia>"}
-Aturan: satu aksi per balasan. Untuk tap pakai teks persis dari daftar. Jangan pernah meminta atau mengetik PIN, OTP, password, atau kode verifikasi; bila layar memintanya, balas ask. Jangan melakukan pembayaran/transfer; bila perintah mengarah ke sana, balas ask. Bila perintah sudah tercapai, balas done. Bila buntu atau butuh keputusan pengguna, balas ask."""
+Aturan: satu aksi per balasan. Untuk tap pakai teks persis dari daftar, tanpa penanda [tombol]/[saklar]/[kolom]. Untuk menyalakan atau mematikan fitur, ketuk saklarnya (teks berpenanda [saklar: nyala] atau [saklar: mati]), bukan judul halamannya. Jangan ulangi aksi yang riwayatnya bilang tidak mengubah layar; pilih aksi lain atau balas ask. Jangan pernah meminta atau mengetik PIN, OTP, password, atau kode verifikasi; bila layar memintanya, balas ask. Jangan melakukan pembayaran/transfer; bila perintah mengarah ke sana, balas ask. Bila perintah sudah tercapai, balas done. Bila buntu atau butuh keputusan pengguna, balas ask."""
     }
 }
