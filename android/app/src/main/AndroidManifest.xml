@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- Always-on cursor + floating Q&A panel, owner-toggled, asked honestly in Mode HP Saja. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
@@ -121,6 +123,16 @@
             android:name=".agent.WakeService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Always-on cursor overlay + floating Q&A panel, owner-toggled. -->
+        <service
+            android:name=".agent.CursorOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the owner's OsDive cursor and Q&amp;A panel visible over other apps on request" />
+        </service>
 
         <service
             android:name=".talk.TalkTileService"

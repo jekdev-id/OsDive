@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -33,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import gg.neighbor.musedive.a11y.AccessibilityPhone
+import gg.neighbor.musedive.agent.CursorOverlayService
+import gg.neighbor.musedive.agent.CursorOverlayState
 import gg.neighbor.musedive.agent.PhoneAgent
 import gg.neighbor.musedive.agent.WakeLog
 import gg.neighbor.musedive.agent.WakeService
@@ -193,6 +197,29 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
         }
     }
 
+    // Kursor selalu tampil + panel tanya jawab melayang, default mati.
+    val cursorRunning by CursorOverlayState.running.collectAsState()
+    val cursorLines by CursorOverlayState.lines.collectAsState()
+
+    fun startCursor() {
+        if (CursorOverlayService.start(context)) {
+            voiceStatus = "Kursor OsDive tampil. Ketuk kursornya untuk tanya jawab, geser untuk memindah."
+        } else {
+            voiceStatus = "Kursor gagal dinyalakan. Periksa izin tampil di atas aplikasi lain."
+        }
+    }
+
+    val cursorPermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        // Mic/notification denial does not block the cursor; panel mic just stays off.
+        startCursor()
+        if (result[Manifest.permission.RECORD_AUDIO] != true) {
+            voiceStatus = "Kursor tampil, tapi izin mikrofon ditolak: tombol Mic di panel tidak bisa dipakai. " +
+                "Ketik saja, atau izinkan di Pengaturan > Aplikasi > OsDive > Izin."
+        }
+    }
+
     PageColumn {
         PageTop("Mode HP Saja", onBack)
         Text(
@@ -303,6 +330,59 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
             Spacer(Modifier.height(Space.s))
             Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 wakeLines.takeLast(8).forEach { line ->
+                    Text(line, style = MuseType.mono, color = palette.ink)
+                }
+            }
+        }
+        Spacer(Modifier.height(Space.m))
+        Text("Kursor OsDive selalu tampil", style = MuseType.headline, color = palette.ink)
+        Spacer(Modifier.height(Space.s))
+        Text(
+            "Kursor kecil selalu terlihat di atas aplikasi lain, bisa digeser ke tepi. " +
+                "Ketuk kursor untuk panel tanya jawab melayang: Tanya untuk jawaban teks + " +
+                "suara tanpa menggerakkan HP, Jalankan untuk perintah. Suara juga bisa penuh " +
+                "tanpa sentuh: nyalakan Panggil \"Dive\", lalu \"Dive, apa itu inflasi?\" " +
+                "dijawab dan dibacakan, \"Dive, buka WhatsApp\" dijalankan, \"Dive, berhenti\" " +
+                "menghentikan. Butuh izin tampil di atas aplikasi lain. Android memblokir " +
+                "overlay di sebagian layar perbankan/aman, itu keputusan sistem.",
+            style = MuseType.body, color = palette.ink2,
+        )
+        Spacer(Modifier.height(Space.s))
+        Key(
+            if (cursorRunning) "Kursor selalu tampil: NYALA — pencet untuk matikan"
+            else "Kursor selalu tampil: mati — pencet untuk nyalakan",
+            onClick = {
+                if (cursorRunning) {
+                    CursorOverlayService.stop(context)
+                    voiceStatus = "Kursor OsDive dimatikan."
+                } else if (!Settings.canDrawOverlays(context)) {
+                    voiceStatus = "Izinkan dulu OsDive tampil di atas aplikasi lain di layar " +
+                        "Pengaturan yang terbuka, lalu kembali ke sini dan pencet tombol ini lagi."
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}"),
+                        ),
+                    )
+                } else {
+                    val needed = mutableListOf<String>()
+                    if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) needed += Manifest.permission.RECORD_AUDIO
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) needed += Manifest.permission.POST_NOTIFICATIONS
+                    if (needed.isEmpty()) startCursor() else cursorPermissions.launch(needed.toTypedArray())
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            fill = if (cursorRunning) Signal.hero else null,
+        )
+        if (cursorLines.isNotEmpty()) {
+            Spacer(Modifier.height(Space.s))
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                cursorLines.takeLast(8).forEach { line ->
                     Text(line, style = MuseType.mono, color = palette.ink)
                 }
             }

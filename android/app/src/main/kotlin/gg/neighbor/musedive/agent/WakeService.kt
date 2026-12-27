@@ -66,6 +66,9 @@ class WakeService : Service() {
     private var stopped = false
     private var awaitingCommandUntil = 0L
     private var commandJob: Job? = null
+    private val chatHistory = mutableListOf<CursorPanelLogic.Turn>()
+    private var pendingAmbiguous: String? = null
+    private var pendingAmbiguousUntil = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -101,6 +104,7 @@ class WakeService : Service() {
         handler.removeCallbacksAndMessages(null)
         recognizer?.destroy()
         recognizer = null
+        OsDiveSpeaker.stop()
         commandJob?.cancel()
         scope.cancel()
         WakeLog.setRunning(false)
@@ -224,6 +228,47 @@ class WakeService : Service() {
 
     private fun handleUtterances(alternatives: List<String>) {
         val now = System.currentTimeMillis()
+        // While TTS speaks, recognizer results are gated: only an explicit
+        // "Dive, berhenti" acts, everything else is treated as our own echo.
+        if (OsDiveSpeaker.speaking.value) {
+            for (heard in alternatives) {
+                val parsed = WakePhrase.parse(heard)
+                if (parsed is WakeParse.Command &&
+                    VoiceIntentClassifier.classify(parsed.text) is VoiceIntent.Stop
+                ) {
+                    stopEverything()
+                    return
+                }
+            }
+            return
+        }
+        // Answer to "Itu pertanyaan atau perintah?"
+        val pending = pendingAmbiguous
+        if (pending != null && now < pendingAmbiguousUntil) {
+            val heard = alternatives.firstOrNull()?.trim().orEmpty()
+            val answerText = when (val parsed = WakePhrase.parse(heard)) {
+                is WakeParse.Command -> parsed.text
+                else -> heard
+            }
+            when (VoiceIntentClassifier.clarificationAnswer(answerText)) {
+                true -> {
+                    pendingAmbiguous = null
+                    askQuestion(pending)
+                    return
+                }
+                false -> {
+                    pendingAmbiguous = null
+                    runAction(pending)
+                    return
+                }
+                null -> {
+                    pendingAmbiguous = null
+                    WakeLog.add("Jawaban tidak jelas, \"$pending\" tidak dijalankan. Ucapkan \"Dive\" lalu ulangi.")
+                    speak("Jawaban tidak jelas, tidak kujalankan. Ucapkan Dive lalu ulangi.")
+                    return
+                }
+            }
+        }
         if (now < awaitingCommandUntil) {
             val heard = alternatives.firstOrNull()?.trim().orEmpty()
             if (heard.isNotEmpty()) {
@@ -260,15 +305,84 @@ class WakeService : Service() {
         }
     }
 
+    /**
+     * Full voice routing without touching the phone: a question is answered
+     * by chat + TTS and never moves the phone, an action verb runs
+     * PhoneAgent + RiskGate, unclear intent is asked back, never guessed.
+     */
     private fun runCommand(command: String) {
+        when (val intent = VoiceIntentClassifier.classify(command)) {
+            is VoiceIntent.Stop -> stopEverything()
+            is VoiceIntent.Question -> askQuestion(intent.text)
+            is VoiceIntent.Action -> runAction(intent.text)
+            is VoiceIntent.Ambiguous -> {
+                if (commandJob?.isActive == true) {
+                    WakeLog.add("Panggilan \"${intent.text}\" diabaikan: perintah sebelumnya masih jalan.")
+                    return
+                }
+                pendingAmbiguous = intent.text
+                pendingAmbiguousUntil = System.currentTimeMillis() + AWAIT_COMMAND_MS
+                WakeLog.add("\"${intent.text}\" — itu pertanyaan atau perintah? Jawab \"pertanyaan\" atau \"perintah\".")
+                CursorOverlayState.add("Dive: \"${intent.text}\" — pertanyaan atau perintah?")
+                speak("Itu pertanyaan atau perintah?")
+            }
+        }
+    }
+
+    private fun askQuestion(question: String) {
+        if (commandJob?.isActive == true) {
+            WakeLog.add("Pertanyaan \"$question\" diabaikan: perintah sebelumnya masih jalan.")
+            return
+        }
+        WakeLog.add("Pertanyaan suara: \"$question\"")
+        CursorOverlayState.add("Kamu: $question")
+        commandJob = scope.launch {
+            AssistantChat.ask(applicationContext, chatHistory.toList(), question)
+                .onSuccess { answer ->
+                    chatHistory += CursorPanelLogic.Turn(true, question)
+                    chatHistory += CursorPanelLogic.Turn(false, answer)
+                    WakeLog.add("OsDive: $answer")
+                    CursorOverlayState.add("OsDive: $answer")
+                    speak(answer)
+                }
+                .onFailure {
+                    val reason = "Gagal menjawab: ${it.message ?: "sebab tidak diketahui"}"
+                    WakeLog.add(reason)
+                    CursorOverlayState.add(reason)
+                    speak(reason)
+                }
+        }
+    }
+
+    private fun runAction(command: String) {
         if (commandJob?.isActive == true) {
             WakeLog.add("Panggilan \"$command\" diabaikan: perintah sebelumnya masih jalan.")
             return
         }
         WakeLog.add("Perintah suara: \"$command\"")
+        CursorOverlayState.add("Perintah: $command")
+        var lastLine = ""
         commandJob = scope.launch {
-            PhoneAgent(applicationContext) { line -> WakeLog.add(line) }.run(command)
+            PhoneAgent(applicationContext) { line ->
+                lastLine = line
+                WakeLog.add(line)
+                CursorOverlayState.add(line)
+            }.run(command)
+            if (lastLine.isNotBlank()) speak(lastLine)
         }
+    }
+
+    private fun stopEverything() {
+        OsDiveSpeaker.stop()
+        val wasRunning = commandJob?.isActive == true
+        commandJob?.cancel()
+        pendingAmbiguous = null
+        WakeLog.add(if (wasRunning) "Berhenti. Perintah dihentikan." else "Berhenti bicara.")
+        CursorOverlayState.add("Berhenti.")
+    }
+
+    private fun speak(text: String) {
+        OsDiveSpeaker.speak(applicationContext, text, onUnavailable = { WakeLog.add(it) })
     }
 
     companion object {

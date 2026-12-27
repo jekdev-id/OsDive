@@ -63,6 +63,29 @@ Limits, honestly:
 - Screen texts and the command leave the phone only to the provider
   endpoint the owner selected, with the owner's own key.
 
+### Always-on cursor, floating Q&A panel, full voice
+
+Two owner-toggled extras, both default off:
+
+- **Kursor OsDive selalu tampil**: a small draggable cursor overlay (draw-
+  over-other-apps permission, asked honestly) that rests snapped to a screen
+  edge. Tapping it opens a floating panel — not full-screen — with text
+  input, mic (id-ID), **Tanya** (chat with the selected provider, answer
+  shown and spoken by Indonesian TTS, phone never moves) and **Jalankan**
+  (PhoneAgent + RiskGate). While a command runs the panel hides so it never
+  covers the tap target or enters the model's screen snapshot; it reopens
+  with the final log. Android blocks overlays over some banking/secure
+  screens; that is the system's call.
+- **Panggil "Dive" full voice**: with the wake toggle on, "Dive,
+  &lt;question&gt;" is answered by chat + TTS without touching the phone,
+  "Dive, &lt;action verb…&gt;" runs PhoneAgent + RiskGate and speaks the
+  outcome, unclear intent is asked back ("Itu pertanyaan atau perintah?")
+  instead of guessed, and "Dive, berhenti" stops speech/command. Intent is
+  classified by pure first-word rules, no extra provider call. While TTS
+  speaks, recognizer results are gated to the stop phrase only so OsDive
+  does not hear itself. STT/TTS depend on the phone's speech services and
+  usually internet; the always-listening mic costs battery.
+
 ## Confirm gate and payment/secret stop (`RiskGate`)
 
 - **BLOCK** — never executed, owner does it by hand:
