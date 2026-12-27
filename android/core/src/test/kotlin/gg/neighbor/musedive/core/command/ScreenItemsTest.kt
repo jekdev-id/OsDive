@@ -81,6 +81,30 @@ class ScreenItemsTest {
     }
 
     @Test
+    fun signatureIgnoresClockAndBatteryButNotSwitchState() {
+        fun screen(clock: String, battery: String, checked: Boolean) = ScreenSnapshot(
+            411.0, 914.0,
+            listOf(
+                box(clock, 0.0, 0.0, 60.0, 20.0),
+                box(battery, 340.0, 0.0, 400.0, 20.0),
+                ScreenItem("Wi-Fi", 0.0, 100.0, 200.0, 140.0, checked = checked, clickable = true, checkable = true),
+            ),
+            "com.android.settings",
+        )
+        // A minute passing and battery dropping is not a screen change: the
+        // repeat-tap guard must still see the same screen.
+        assertEquals(
+            TreeSignature.of(screen("18.24", "33%", checked = false)),
+            TreeSignature.of(screen("18.25", "32%", checked = false)),
+        )
+        // The switch actually flipping is a change.
+        assertFalse(
+            TreeSignature.of(screen("18.24", "33%", checked = false)) ==
+                TreeSignature.of(screen("18.24", "33%", checked = true)),
+        )
+    }
+
+    @Test
     fun traceCodesKeepNoValues() {
         assertEquals("could not open", CommandTrace.code("could not open MyBank: appNotFound"))
         assertEquals("label not found", CommandTrace.code("label not found on screen: secret"))

@@ -298,7 +298,10 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
             "Nyalakan, lalu ucapkan \"Dive\" diikuti perintah, contoh: \"Dive, buka WhatsApp\". " +
                 "Atau ucapkan \"Dive\" saja, lalu perintah berikutnya. Jujur: mikrofon aktif " +
                 "terus selama mode ini nyala, makan baterai, dan ucapan dikirim ke layanan " +
-                "pengenal suara HP (Google/Samsung) untuk diubah jadi teks. Ini bukan " +
+                "pengenal suara HP (Google/Samsung) untuk diubah jadi teks, dan layanan " +
+                "itu bisa memproses ucapanmu di cloud mereka. Tidak ada verifikasi " +
+                "pembicara: siapa pun di dekat HP bisa memanggil \"Dive\" dan memberi " +
+                "perintah, jadi matikan mode ini di tempat ramai. Ini bukan " +
                 "wake-word hemat daya seperti Hai Google, dan bisa berhenti bila sistem " +
                 "mematikan layanannya atau layar terkunci.",
             style = MuseType.body, color = palette.ink2,

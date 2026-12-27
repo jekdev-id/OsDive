@@ -44,9 +44,14 @@ internal class TypeCommand(
             ?: return fail("no text field has focus: tap the field first (give x,y or label)", fields + ("stage" to JsonPrimitive("focus")))
 
         // RiskGate: never type into a password/PIN/OTP field or inside a payment app.
+        // The requested label is judged as the target too, so "type into PIN" is
+        // refused even if the field's own text is blank.
+        val snap = results.readable()
         val verdict = RiskGate.assess(
-            activePackage = phone.activePackage(),
-            screenTexts = results.readable()?.items?.map { it.text }.orEmpty(),
+            activePackage = snap?.let { RiskGate.anyPaymentPackage(it.visiblePackages) ?: it.packageName }
+                ?: phone.activePackage(),
+            targetText = label,
+            screenTexts = snap?.items?.map { it.text }.orEmpty(),
             passwordField = field.password,
         )
         if (!verdict.allowed) return fail(verdict.reason, fields + ("stage" to JsonPrimitive("risk_gate")))

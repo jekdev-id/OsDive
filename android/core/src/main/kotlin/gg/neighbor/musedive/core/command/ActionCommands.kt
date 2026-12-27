@@ -37,13 +37,29 @@ internal class ActionCommands(
             Point(x, y)
         }
         // RiskGate before the touch goes out: secret on screen blocks, a payment/destructive
-        // target waits for the owner's manual confirmation.
-        val verdict = RiskGate.assess(
-            activePackage = snap.packageName,
-            targetText = target?.text,
-            screenTexts = snap.items.map { it.text },
-        )
-        if (!verdict.allowed) return fail(verdict.reason)
+        // target waits for the owner's manual confirmation. A coordinate tap is judged by
+        // the smallest item under the point, and the requested label is judged too, so
+        // neither "tap x,y on Bayar" nor "tap label Bayar" slips past the gate.
+        val underPoint = target ?: snap.items
+            .filter { raw.x in it.left..it.right && raw.y in it.top..it.bottom }
+            .minByOrNull { it.width * it.height }
+        val screenTexts = snap.items.map { it.text }
+        for (candidate in listOfNotNull(underPoint?.text, p.label()).distinct()) {
+            val verdict = RiskGate.assess(
+                activePackage = RiskGate.anyPaymentPackage(snap.visiblePackages) ?: snap.packageName,
+                targetText = candidate,
+                screenTexts = screenTexts,
+                passwordField = underPoint?.password == true,
+            )
+            if (!verdict.allowed) return fail(verdict.reason)
+        }
+        if (underPoint == null && p.label() == null) {
+            val verdict = RiskGate.assess(
+                activePackage = RiskGate.anyPaymentPackage(snap.visiblePackages) ?: snap.packageName,
+                screenTexts = screenTexts,
+            )
+            if (!verdict.allowed) return fail(verdict.reason)
+        }
         val goal = SwipeGeometry.clamp(raw, snap.width, snap.height)
         val longMs = p.int("long_press_ms")
         val kind = when {

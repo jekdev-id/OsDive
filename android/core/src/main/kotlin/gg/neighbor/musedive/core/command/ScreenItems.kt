@@ -118,7 +118,17 @@ object ScreenItems {
 
 /** A fingerprint of what is on the screen, to tell whether an action changed it. */
 object TreeSignature {
-    fun of(snapshot: ScreenSnapshot): Int = snapshot.items.map {
+    // Clock/date/battery readouts change on their own; counting them would make
+    // an unchanged screen look changed and let a repeat tap through the guard.
+    private val volatileText = Regex(
+        """^(\d{1,2}[:.]\d{2}(:\d{2})?(\s?[AP]M)?|\d{1,3}\s?%|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun ScreenItem.volatile(): Boolean =
+        !clickable && !checkable && !editable && volatileText.matches(text.trim())
+
+    fun of(snapshot: ScreenSnapshot): Int = snapshot.items.filterNot { it.volatile() }.map {
         listOf(it.text, it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt(),
             it.checked, it.selected, it.focused, it.clickable, it.checkable)
     }.hashCode() * 31 + (snapshot.packageName?.hashCode() ?: 0)

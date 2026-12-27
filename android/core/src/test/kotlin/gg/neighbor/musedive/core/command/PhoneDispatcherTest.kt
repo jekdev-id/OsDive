@@ -219,6 +219,41 @@ class PhoneDispatcherTest {
     }
 
     @Test
+    fun riskGateJudgesCoordinateTapsAndTypeLabelsToo() = runTest {
+        phone.pkg = "com.example.shop"
+        // Coordinate tap landing on "Bayar" is a payment target even without a label.
+        phone.show("Bayar" to (100.0 to 100.0), "Beranda" to (300.0 to 100.0))
+        val coordPay = dispatcher.handle("phone.tap", params("x" to 100, "y" to 100))
+        assertTrue(coordPay.error()!!.contains("confirmation required"), coordPay.toString())
+        assertTrue(phone.taps.isEmpty())
+        // Coordinate tap on an ordinary label still goes through.
+        val coordOk = dispatcher.handle("phone.tap", params("x" to 300, "y" to 100))
+        assertTrue(coordOk.ok(), coordOk.toString())
+        assertEquals(1, phone.taps.size)
+
+        // Tap by PIN label is blocked as a secret, tap by ordinary label passes.
+        phone.show("PIN" to (100.0 to 100.0), "Lanjut" to (300.0 to 100.0))
+        val pinTap = dispatcher.handle("phone.tap", params("label" to "PIN"))
+        assertTrue(pinTap.error()!!.contains("RiskGate"), pinTap.toString())
+        assertEquals(1, phone.taps.size)
+        assertTrue(dispatcher.handle("phone.tap", params("label" to "Lanjut")).ok())
+
+        // Type addressed to a PIN field is refused before any tap or typing.
+        phone.show("PIN" to (200.0 to 800.0))
+        phone.field = TextField("", -1, -1)
+        val pinType = dispatcher.handle("phone.type", params("text" to "123456", "label" to "PIN"))
+        assertTrue(pinType.error()!!.contains("RiskGate"), pinType.toString())
+        assertEquals("", phone.field!!.text)
+
+        // Type into an ordinary labelled field still works.
+        phone.show("Pesan" to (200.0 to 800.0))
+        phone.onTap = { _, _ -> phone.field = TextField("", -1, -1) }
+        val okType = dispatcher.handle("phone.type", params("text" to "halo", "label" to "Pesan"))
+        assertTrue(okType.ok(), okType.toString())
+        assertEquals("halo", phone.field!!.text)
+    }
+
+    @Test
     fun typeWithoutAFieldFailsAtFocus() = runTest {
         val r = dispatcher.handle("phone.type", params("text" to "hi"))
         assertEquals("focus", r.payload()["stage"]!!.jsonPrimitive.content)

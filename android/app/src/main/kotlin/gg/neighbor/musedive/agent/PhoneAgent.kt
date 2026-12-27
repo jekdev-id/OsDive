@@ -149,10 +149,23 @@ class PhoneAgent(
             is AgentAction.Tap -> {
                 val item = TapPick.pick(snapshot.items, action.text)
                     ?: return "Teks \"${action.text}\" tidak ditemukan di layar; model diminta memilih teks lain."
+                // Re-assess with the item actually picked: contains-matching can land on a
+                // longer label ("Bayar sekarang") than the text the model asked for.
+                val itemVerdict = RiskGate.assess(
+                    activePackage = visiblePayment ?: snapshot.packageName,
+                    targetText = item.text,
+                    screenTexts = screenTexts,
+                    passwordField = item.password,
+                )
+                if (!itemVerdict.allowed) {
+                    return "$STOP_PREFIX RiskGate menahan ketukan ke \"${item.text}\" " +
+                        "(${itemVerdict.decision}): ${itemVerdict.reason}. " +
+                        "Lakukan langkah ini manual; OsDive tidak melanjutkannya."
+                }
                 val how = phone.tap(item.centerX, item.centerY, TapKind.Single, item)
                 if (how != null) "Mengetuk \"${item.text}\"." else "Ketukan ke \"${item.text}\" gagal terkirim."
             }
-            is AgentAction.Type -> typeText(action.text)
+            is AgentAction.Type -> typeText(action.text, snapshot)
             is AgentAction.Open -> {
                 val apps = phone.launcherApps()
                 val app = apps.firstOrNull { it.label.equals(action.app, ignoreCase = true) }
@@ -179,21 +192,42 @@ class PhoneAgent(
         }
     }
 
-    private suspend fun typeText(text: String): String {
+    private suspend fun typeText(text: String, snapshot: ScreenSnapshot): String {
         var field = phone.focusedField()
         if (field == null) {
-            // Tap the first editable field on screen, then look again.
-            val snapshot = phone.snapshot()
-            val editable = snapshot?.items?.firstOrNull { it.editable && !it.password }
+            // Tap the first editable field on screen, then look again. The field
+            // itself goes through RiskGate first: its label/hint may say PIN/OTP
+            // even when the model only asked to type.
+            val fresh = phone.snapshot() ?: snapshot
+            val editable = fresh.items.firstOrNull { it.editable && !it.password }
             if (editable != null) {
+                val verdict = RiskGate.assess(
+                    activePackage = RiskGate.anyPaymentPackage(fresh.visiblePackages) ?: fresh.packageName,
+                    targetText = editable.text,
+                    screenTexts = fresh.items.map { it.text },
+                    passwordField = editable.password,
+                )
+                if (!verdict.allowed) {
+                    return "$STOP_PREFIX RiskGate menahan mengetuk kolom \"${editable.text}\" " +
+                        "(${verdict.decision}): ${verdict.reason}. Ketik manual."
+                }
                 phone.tap(editable.centerX, editable.centerY, TapKind.Single, editable)
                 delay(SETTLE_MS)
                 field = phone.focusedField()
             }
         }
         val target = field ?: return "Tidak ada kolom teks yang aktif; model diminta mengetuk kolomnya dulu."
-        if (target.password) {
-            return "$STOP_PREFIX Kolom aktif adalah kolom password; OsDive tidak mengetik rahasia. Ketik manual."
+        // Re-check after focus lands: tapping a field can reveal a password/PIN
+        // field or a secret screen that was not there before.
+        val now = phone.snapshot()
+        val verdict = RiskGate.assess(
+            activePackage = now?.let { RiskGate.anyPaymentPackage(it.visiblePackages) ?: it.packageName }
+                ?: snapshot.packageName,
+            screenTexts = now?.items?.map { it.text } ?: snapshot.items.map { it.text },
+            passwordField = target.password,
+        )
+        if (!verdict.allowed) {
+            return "$STOP_PREFIX RiskGate menahan mengetik (${verdict.decision}): ${verdict.reason}. Ketik manual."
         }
         val ok = phone.setText(target, text, text.length) ||
             phone.paste(target, text, replaceAll = true) ||
