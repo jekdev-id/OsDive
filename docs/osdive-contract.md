@@ -65,7 +65,16 @@ Limits, honestly:
 
 ### Always-on cursor, floating Q&A panel, full voice
 
-Two owner-toggled extras, both default off:
+One tap on Home → **Mode HP Saja** turns both extras on together: the
+cursor appears, the Q&A panel opens as a popup right away, and Panggil
+"Dive" starts listening, so the owner just speaks or types. Missing
+permissions are asked in order (draw-over-other-apps via Settings, then
+microphone + notifications) and a refusal never blocks the rest: overlay
+refused still starts voice, microphone refused still shows cursor + panel.
+With no provider key saved the panel still opens, with a warning and a
+Provider AI button instead of failing silently. The toggles on the Mode HP
+Saja screen remain the way to turn each extra off; leaving the screen does
+not stop the services. Both extras are still default off until that tap:
 
 - **Kursor OsDive selalu tampil**: a small draggable cursor overlay (draw-
   over-other-apps permission, asked honestly) that rests snapped to a screen

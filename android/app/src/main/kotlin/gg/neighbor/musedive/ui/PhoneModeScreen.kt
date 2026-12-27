@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import gg.neighbor.musedive.a11y.AccessibilityPhone
 import gg.neighbor.musedive.agent.CursorOverlayService
 import gg.neighbor.musedive.agent.CursorOverlayState
 import gg.neighbor.musedive.agent.PhoneAgent
+import gg.neighbor.musedive.agent.PhoneModeLaunch
 import gg.neighbor.musedive.agent.WakeLog
 import gg.neighbor.musedive.agent.WakeService
 import gg.neighbor.musedive.provider.ProviderStore
@@ -58,7 +60,12 @@ import kotlinx.coroutines.launch
  * berisiko ditahan RiskGate dan diminta dilakukan manual.
  */
 @Composable
-fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
+fun PhoneModeScreen(
+    onBack: () -> Unit,
+    onProvider: () -> Unit,
+    autoLaunch: Boolean = false,
+    onAutoLaunchConsumed: () -> Unit = {},
+) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val store = remember { ProviderStore(context) }
@@ -81,6 +88,7 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
     var listening by listeningState
     val voiceStatusState = remember { mutableStateOf<String?>(null) }
     var voiceStatus by voiceStatusState
+    var launchStatus by remember { mutableStateOf<String?>(null) }
     val recognizer = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
             SpeechRecognizer.createSpeechRecognizer(context).also { speech ->
@@ -201,9 +209,13 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
     val cursorRunning by CursorOverlayState.running.collectAsState()
     val cursorLines by CursorOverlayState.lines.collectAsState()
 
-    fun startCursor() {
-        if (CursorOverlayService.start(context)) {
-            voiceStatus = "Kursor OsDive tampil. Ketuk kursornya untuk tanya jawab, geser untuk memindah."
+    fun startCursor(openPanel: Boolean = false) {
+        if (CursorOverlayService.start(context, openPanel = openPanel)) {
+            voiceStatus = if (openPanel) {
+                "Kursor OsDive tampil dan panel tanya jawab terbuka."
+            } else {
+                "Kursor OsDive tampil. Ketuk kursornya untuk tanya jawab, geser untuk memindah."
+            }
         } else {
             voiceStatus = "Kursor gagal dinyalakan. Periksa izin tampil di atas aplikasi lain."
         }
@@ -220,6 +232,78 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
         }
     }
 
+    // One tap from Home: cursor + Panggil "Dive" + panel popup together.
+    // Permissions are asked in order (overlay, then mic + notifications);
+    // a refusal never blocks the parts that can still run.
+    fun launchInputs() = PhoneModeLaunch.Inputs(
+        overlayGranted = Settings.canDrawOverlays(context),
+        micGranted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED,
+        notificationsGranted = Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED,
+        providerReady = hasKey,
+    )
+
+    fun startAll() {
+        val inputs = launchInputs()
+        if (inputs.overlayGranted) startCursor(openPanel = true)
+        if (inputs.micGranted) startWake()
+        val lines = listOfNotNull(PhoneModeLaunch.readyLine(inputs)) +
+            PhoneModeLaunch.statusLines(inputs)
+        launchStatus = lines.joinToString("\n")
+    }
+
+    val launchPermissions = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        // Re-read the real grants; whatever was refused stays off, honestly.
+        startAll()
+    }
+
+    fun askMicAndNotifications() {
+        val needed = mutableListOf<String>()
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
+            PackageManager.PERMISSION_GRANTED
+        ) needed += Manifest.permission.RECORD_AUDIO
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) needed += Manifest.permission.POST_NOTIFICATIONS
+        if (needed.isEmpty()) startAll() else launchPermissions.launch(needed.toTypedArray())
+    }
+
+    val overlaySettings = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        // Back from Settings, granted or not: continue with mic + notifications.
+        askMicAndNotifications()
+    }
+
+    fun launchAll() {
+        if (!Settings.canDrawOverlays(context)) {
+            launchStatus = "Izinkan dulu OsDive tampil di atas aplikasi lain di layar " +
+                "Pengaturan yang terbuka. Kembali dari sana, kursor, panel, dan " +
+                "Panggil \"Dive\" langsung dinyalakan. Menolak juga boleh: " +
+                "Panggil \"Dive\" tetap dinyalakan tanpa kursor."
+            overlaySettings.launch(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:${context.packageName}"),
+                ),
+            )
+        } else {
+            askMicAndNotifications()
+        }
+    }
+
+    LaunchedEffect(autoLaunch) {
+        if (autoLaunch) {
+            onAutoLaunchConsumed()
+            launchAll()
+        }
+    }
+
     PageColumn {
         PageTop("Mode HP Saja", onBack)
         Text(
@@ -229,6 +313,25 @@ fun PhoneModeScreen(onBack: () -> Unit, onProvider: () -> Unit) {
                 "Aksi bayar, transfer, PIN, OTP, dan password selalu ditahan dan harus kamu lakukan manual.",
             style = MuseType.body, color = palette.ink2,
         )
+        Spacer(Modifier.height(Space.m))
+        Key(
+            "Nyalakan kursor + Dive + panel",
+            onClick = { launchAll() },
+            modifier = Modifier.fillMaxWidth(),
+            fill = Signal.hero,
+        )
+        Spacer(Modifier.height(Space.s))
+        Text(
+            "Satu ketuk dari Home langsung menyalakan semuanya: kursor tampil di " +
+                "layar, panel tanya jawab terbuka sebagai popup, dan Panggil \"Dive\" " +
+                "mendengarkan. Tinggal ucapkan \"Dive\" lalu pertanyaan atau " +
+                "perintahmu, atau ketik di panel. Toggle di bawah buat mematikan.",
+            style = MuseType.body, color = palette.ink2,
+        )
+        launchStatus?.let { status ->
+            Spacer(Modifier.height(Space.s))
+            Text(status, style = MuseType.body, color = palette.ink)
+        }
         Spacer(Modifier.height(Space.m))
         Text(
             "Provider terpilih: ${preset.label} · model ${config.model}",

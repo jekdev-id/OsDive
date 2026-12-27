@@ -36,6 +36,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import gg.neighbor.musedive.R
+import gg.neighbor.musedive.provider.ProviderStore
+import gg.neighbor.musedive.provider.Providers
 import gg.neighbor.musedive.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +97,8 @@ class CursorOverlayService : Service() {
     private lateinit var runButton: Button
     private lateinit var stopButton: Button
     private lateinit var speakStopButton: Button
+    private lateinit var providerWarning: TextView
+    private lateinit var providerButton: Button
 
     private val history = mutableListOf<CursorPanelLogic.Turn>()
     private var logLines: List<String> = emptyList()
@@ -123,7 +127,11 @@ class CursorOverlayService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) stopSelf()
+        when (intent?.action) {
+            ACTION_STOP -> stopSelf()
+            // One-tap Mode HP Saja: cursor up, panel popup open right away.
+            ACTION_OPEN_PANEL -> if (cursorView != null) showPanel()
+        }
         return START_NOT_STICKY
     }
 
@@ -281,6 +289,7 @@ class CursorOverlayService : Service() {
             windows.addView(view, params)
             panelParams = params
             panelOpen = true
+            refreshProviderWarning()
             refreshLog()
         } catch (_: Exception) {
             CursorOverlayState.add("Panel tanya jawab gagal dibuka. Periksa izin tampil di atas aplikasi lain.")
@@ -322,6 +331,21 @@ class CursorOverlayService : Service() {
         })
         titleRow.addView(panelButton("Tutup") { hidePanel() })
         root.addView(titleRow)
+
+        providerWarning = TextView(this).apply {
+            textSize = 13f
+            setTextColor(0xFFFFB020.toInt())
+            setPadding(0, dp(8), 0, 0)
+            visibility = View.GONE
+        }
+        root.addView(providerWarning)
+        providerButton = panelButton("Isi API key di Provider AI") { openProvider() }.apply {
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = dp(8) }
+        }
+        root.addView(providerButton)
 
         logText = TextView(this).apply {
             textSize = 14f
@@ -433,13 +457,56 @@ class CursorOverlayService : Service() {
 
     // ---------- actions ----------
 
+    /** Selected preset label when its API key is still missing, else null. */
+    private fun missingKeyLabel(): String? {
+        val store = ProviderStore(applicationContext)
+        val preset = Providers.byId(store.load().presetId)
+        return if (preset.needsKey && !store.hasKey(preset.id)) preset.label else null
+    }
+
+    private fun refreshProviderWarning() {
+        if (!::providerWarning.isInitialized) return
+        val label = missingKeyLabel()
+        if (label == null) {
+            providerWarning.visibility = View.GONE
+            providerButton.visibility = View.GONE
+        } else {
+            providerWarning.text =
+                "API key $label belum diisi. Tanya dan Jalankan belum bisa bekerja " +
+                    "sampai key diisi dan Tes Koneksi berhasil."
+            providerWarning.visibility = View.VISIBLE
+            providerButton.visibility = View.VISIBLE
+        }
+    }
+
+    private fun openProvider() {
+        hidePanel()
+        runCatching {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_OPEN_PROVIDER, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            log("Gagal membuka Provider AI. Buka OsDive lalu pencet Provider AI.")
+        }
+    }
+
+    /** Honest stop instead of a silent provider failure when no key is saved. */
+    private fun providerBlocked(): Boolean {
+        val label = missingKeyLabel() ?: return false
+        refreshProviderWarning()
+        log("API key $label belum diisi, jadi belum bisa bekerja. Pencet tombol Provider AI di panel ini.")
+        return true
+    }
+
     private fun ask() {
         val question = input.text.toString().trim()
         if (question.isEmpty()) {
             log("Tulis pertanyaannya dulu, atau pencet Mic.")
             return
         }
-        if (busy) return
+        if (busy || providerBlocked()) return
         busy = true
         refreshButtons()
         log("Kamu: $question")
@@ -467,7 +534,7 @@ class CursorOverlayService : Service() {
             log("Tulis perintahnya dulu, atau pencet Mic.")
             return
         }
-        if (busy) return
+        if (busy || providerBlocked()) return
         busy = true
         refreshButtons()
         log("Perintah: $command")
@@ -613,6 +680,7 @@ class CursorOverlayService : Service() {
 
     companion object {
         const val ACTION_STOP = "gg.neighbor.musedive.CURSOR_STOP"
+        const val ACTION_OPEN_PANEL = "gg.neighbor.musedive.CURSOR_OPEN_PANEL"
         private const val CHANNEL = "cursor"
         private const val NOTIFICATION_ID = 6
         private const val CURSOR_DP = 56
@@ -620,9 +688,11 @@ class CursorOverlayService : Service() {
         private const val KEY_FX = "fx"
         private const val KEY_FY = "fy"
 
-        fun start(context: Context): Boolean =
+        fun start(context: Context, openPanel: Boolean = false): Boolean =
             runCatching {
-                context.startForegroundService(Intent(context, CursorOverlayService::class.java))
+                val intent = Intent(context, CursorOverlayService::class.java)
+                if (openPanel) intent.action = ACTION_OPEN_PANEL
+                context.startForegroundService(intent)
             }.isSuccess
 
         fun stop(context: Context) {
