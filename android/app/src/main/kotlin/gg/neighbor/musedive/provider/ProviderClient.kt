@@ -32,6 +32,8 @@ class ProviderClient(
         model: String,
         apiKey: String?,
         prompt: String = TEST_PROMPT,
+        system: String? = null,
+        maxTokens: Int = 64,
     ): Result<String> = withContext(Dispatchers.IO) {
         Providers.validateEndpoint(endpoint)?.let { return@withContext Result.failure(IllegalArgumentException(it)) }
         if (model.isBlank()) return@withContext Result.failure(IllegalArgumentException("Model masih kosong."))
@@ -39,7 +41,7 @@ class ProviderClient(
         if (preset.needsKey && key.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("API key ${preset.label} belum diisi."))
         }
-        val request = buildRequest(preset, endpoint, model.trim(), key, prompt)
+        val request = buildRequest(preset, endpoint, model.trim(), key, prompt, system, maxTokens)
         try {
             http.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
@@ -66,28 +68,47 @@ class ProviderClient(
         model: String,
         key: String,
         prompt: String,
+        system: String?,
+        maxTokens: Int,
     ): Request {
         val url = Providers.chatUrl(preset, endpoint, model)
         val builder = Request.Builder().url(url).header("Accept", "application/json")
         val payload = when (preset.kind) {
             ProviderKind.OPENAI_COMPAT, ProviderKind.OLLAMA -> {
                 if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
+                val messages = JSONArray()
+                if (!system.isNullOrBlank()) {
+                    messages.put(JSONObject().put("role", "system").put("content", system))
+                }
+                messages.put(JSONObject().put("role", "user").put("content", prompt))
                 JSONObject()
                     .put("model", model)
-                    .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
-                    .put("max_tokens", 64)
+                    .put("messages", messages)
+                    .put("max_tokens", maxTokens)
             }
             ProviderKind.ANTHROPIC -> {
                 builder.header("x-api-key", key)
                 builder.header("anthropic-version", "2023-06-01")
                 JSONObject()
                     .put("model", model)
-                    .put("max_tokens", 64)
+                    .put("max_tokens", maxTokens)
+                    .apply { if (!system.isNullOrBlank()) put("system", system) }
                     .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
             }
             ProviderKind.GEMINI -> {
                 builder.header("x-goog-api-key", key)
                 JSONObject()
+                    .apply {
+                        if (!system.isNullOrBlank()) {
+                            put(
+                                "systemInstruction",
+                                JSONObject().put(
+                                    "parts",
+                                    JSONArray().put(JSONObject().put("text", system)),
+                                ),
+                            )
+                        }
+                    }
                     .put(
                         "contents",
                         JSONArray().put(
@@ -97,7 +118,7 @@ class ProviderClient(
                             ),
                         ),
                     )
-                    .put("generationConfig", JSONObject().put("maxOutputTokens", 64))
+                    .put("generationConfig", JSONObject().put("maxOutputTokens", maxTokens))
             }
         }
         return builder.post(payload.toString().toRequestBody(JSON)).build()

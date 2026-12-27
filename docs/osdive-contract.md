@@ -36,6 +36,33 @@ pause/blocked-app policy) and `RiskGate` before anything touches the screen.
   `applicationId` is still `gg.neighbor.musedive`; renaming it breaks
   pairing/update, so it happens last, before any public release.
 
+## Mode HP Saja (phone-only, BYO key, no computer)
+
+For owners with no laptop/PC, the Android app runs the whole agent loop on
+the phone: Home → **Mode HP Saja** → type a command → Jalankan. No pairing,
+no Mac/Windows. Each step (max 15, Stop anytime) reads the accessibility
+text tree, sends the command + active package + visible screen texts +
+step history to the selected BYO-key provider (`ProviderClient` with a
+system prompt), parses exactly one JSON action back
+(`tap`/`type`/`open`/`swipe`/`back`/`home`/`done`/`ask`), passes it through
+`RiskGate`, and executes it via the same `PhoneActions` the pairing link
+uses. On start the phone goes Home first; reopening OsDive shows the live
+step log and Stop. If the selected provider has no saved key (Ollama
+excepted), the screen says so and routes to Provider AI instead of failing
+mid-run. Provider/parse errors stop the loop honestly; there is no blind
+retry.
+
+Limits, honestly:
+
+- Text only: no screenshot is sent to the provider, and taps are by visible
+  text, so icon-only buttons without labels can be missed. The model must
+  support plain chat and follow the one-JSON-action format.
+- Risky actions are still held by `RiskGate` (below): payment apps,
+  PIN/OTP/password, and payment/destructive targets stop the loop and the
+  owner does that step manually.
+- Screen texts and the command leave the phone only to the provider
+  endpoint the owner selected, with the owner's own key.
+
 ## Confirm gate and payment/secret stop (`RiskGate`)
 
 - **BLOCK** — never executed, owner does it by hand:
