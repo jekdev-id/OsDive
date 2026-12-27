@@ -31,6 +31,8 @@ object Providers {
             "https://api.openai.com/v1", "gpt-4o-mini", "OPENAI_API_KEY"),
         ProviderPreset("opencode", "OpenCode / OpenRouter", ProviderKind.OPENAI_COMPAT,
             "https://openrouter.ai/api/v1", "openai/gpt-4o-mini", "OPENROUTER_API_KEY"),
+        ProviderPreset("nvidia", "NVIDIA NIM (gratis)", ProviderKind.OPENAI_COMPAT,
+            "https://integrate.api.nvidia.com/v1", "meta/llama-3.3-70b-instruct", "NVIDIA_API_KEY"),
         ProviderPreset("claude", "Claude (Anthropic)", ProviderKind.ANTHROPIC,
             "https://api.anthropic.com", "claude-sonnet-4-5", "ANTHROPIC_API_KEY"),
         ProviderPreset("gemini", "Gemini", ProviderKind.GEMINI,

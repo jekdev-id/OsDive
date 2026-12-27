@@ -36,7 +36,7 @@ class PaymentStopTest {
             "com.bca", // BCA mobile
             "id.bmri.livin", // Livin' by Mandiri
         )
-        packages.forEach { assertTrue(PaymentStop.matches(window, it), it) }
+        packages.forEach { assertTrue(it, PaymentStop.matches(window, it)) }
         assertFalse(PaymentStop.matches(window, "id.dana.other"))
         assertFalse(PaymentStop.matches(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, "id.dana"))
     }
