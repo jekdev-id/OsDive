@@ -29,7 +29,8 @@ Same provider families everywhere:
 
 | Provider | Desktop | Android |
 | --- | --- | --- |
-| Claude Code, Codex, OpenCode, Cursor, Antigravity, Copilot | MCP / agent CLI | HTTP API, BYO key |
+| Claude Code, Codex, OpenCode (agent CLI) | MCP / agent CLI | HTTP API preset, BYO key |
+| Cursor, Antigravity, Copilot | MCP / agent CLI | — (desktop only) |
 | DeepSeek | `DEEPSEEK_API_KEY` | preset |
 | OpenAI-compatible (OpenRouter etc.) | `OPENAI_API_KEY` | preset |
 | Anthropic / Claude | `ANTHROPIC_API_KEY` | preset |

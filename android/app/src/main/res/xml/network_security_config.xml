@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cleartext stays off everywhere except loopback, so a local Ollama/custom
+     provider on this phone can use http://127.0.0.1 while API keys to remote
+     providers always travel over HTTPS (also enforced in Providers.validateEndpoint). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

@@ -29,7 +29,8 @@ import gg.neighbor.musedive.ui.theme.*
 import kotlinx.coroutines.delay
 
 @Composable
-fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, onPair: () -> Unit) {
+fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, onPair: () -> Unit,
+    onProvider: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.museDive
     val link by app.status.link.collectAsState()
@@ -50,6 +51,7 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
     val reply by app.status.reply.collectAsState()
     HomePanel(home, banner, { app.status.banner.value = null }, onDetails, resident = resident,
         quit = { MuseLinkService.quit(context) }, toggle = { app.prefs.setAvatar(!resident) }, transcript = listOf(heard, reply).filter { it.isNotBlank() }.joinToString("\n"),
+        provider = onProvider,
         press = {
         when (home.primary) {
             Primary.TALK, Primary.SEND -> TalkTrigger.press(context)
@@ -65,6 +67,7 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
 @Composable
 internal fun HomePanel(home: HomeModel, banner: Finish?, dismiss: () -> Unit, details: () -> Unit, press: () -> Unit,
     resident: Boolean = true, toggle: () -> Unit = {}, transcript: String = "", quit: () -> Unit = {},
+    provider: () -> Unit = {},
 ) {
     val waiting = home.primary == Primary.TALK && !home.talking
     val palette = LocalPalette.current
@@ -103,6 +106,7 @@ internal fun HomePanel(home: HomeModel, banner: Finish?, dismiss: () -> Unit, de
                         }
                         if (waiting) Key(label, press)
                     }
+                    Key("Provider AI", provider, Modifier.fillMaxWidth().padding(bottom = Space.m))
                 }
             }
             Key(if (waiting) stringResource(R.string.action_stop) else label,
