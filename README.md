@@ -1,6 +1,66 @@
----
-name: deskdive
-description: Native Rust desktop control for any AI model or coding agent on Linux, macOS, and Windows. One stripped binary under 25 MiB with physical-input pause, local Confirm gates, and stdio MCP.
+<div align="center">
+
+<img alt="OsDive banner" src="assets/osdive-banner.webp" width="100%">
+
+<img alt="OsDive logo" src="assets/osdive-logo.webp" width="120">
+
+# OsDive
+
+**AI eyes and hands for Android & every OS.**
+
+Give any AI model or coding agent a visible cursor and real control —
+on your Android phone, and on Linux, macOS, and Windows desktop.
+
+</div>
+
+## What is OsDive?
+
+OsDive is the all-OS fork of [DeskDive](https://github.com/lymvista/DeskDive):
+the same native Rust desktop engine (Linux · macOS · Windows, stdio MCP,
+local Confirm gates, instant stop), **plus an Android app** in
+[`android/`](android/README.md) built on the Apache-2.0
+[musedive-android](https://github.com/notef-neighbor/musedive-android)
+accessibility engine — it reads on-screen text and taps, swipes, types, and
+opens apps on your phone.
+
+## Providers — bring your own API key
+
+Same provider families everywhere:
+
+| Provider | Desktop | Android |
+| --- | --- | --- |
+| Claude Code, Codex, OpenCode, Cursor, Antigravity, Copilot | MCP / agent CLI | HTTP API, BYO key |
+| DeepSeek | `DEEPSEEK_API_KEY` | preset |
+| OpenAI-compatible (OpenRouter etc.) | `OPENAI_API_KEY` | preset |
+| Anthropic / Claude | `ANTHROPIC_API_KEY` | preset |
+| Gemini | `GEMINI_API_KEY` | preset |
+| Qwen (DashScope) | `DASHSCOPE_API_KEY` | preset |
+| Ollama (local, no key) | local endpoint | preset |
+
+## Android
+
+```sh
+cd android
+./gradlew testDebugUnitTest assembleDebug
+# APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI builds the APK on every push touching `android/`
+(see `.github/workflows/android.yml`).
+
+## Desktop
+
+See the upstream DeskDive documentation below — install, MCP connect
+(`deskdive connect <claude-code|codex|opencode|cursor|antigravity|github-copilot>`),
+and provider configuration in `deskdive.example.toml` all work as documented.
+
+## Credits & licence
+
+Fork of [lymvista/DeskDive](https://github.com/lymvista/DeskDive)
+(MIT / Apache-2.0). Android engine based on
+[notef-neighbor/musedive-android](https://github.com/notef-neighbor/musedive-android)
+(Apache-2.0, see `android/NOTICE`). Logo and banner generated for OsDive.
+
 ---
 
 <div align="center">
