@@ -72,7 +72,7 @@ class SetupShots {
         compose.onNodeWithText("Windows").performClick()
         compose.onNodeWithText("muse-pair-windows", substring = true).assertExists()
         compose.onNodeWithText("Muse-Pair-Windows.zip", substring = true).assertExists()
-        compose.onNodeWithText("MuseDive", substring = true).assertExists()
+        compose.onNodeWithText("OsDive", substring = true).assertExists()
         compose.capture("pair_win_step1")
         compose.onNodeWithText("Copy download link").performClick()
         compose.onNodeWithText("Link copied ✓").assertIsDisplayed()
